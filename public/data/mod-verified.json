@@ -1,4 +1,20 @@
 [
+  {"mod":"NOS","name":"NOS_v38_Nemesis","displayName":"ネメシス","team":"Neutral","description":"v3.8で追加された第三陣営役職。詳しい能力・勝利条件は確認中です。","abilities":[],"includeInCatalog":true,"verificationLabel":"追加発表のみ確認","source":"Nebula on the Ship v3.8 リリースノート","sourceUrl":"https://github.com/Dolly1016/Nebula/releases/tag/v%2Cv3.8%2C110%2C1677","verifiedAt":"2026-11-29"},
+  {"mod":"NOS","name":"NOS_v38_Superstar","displayName":"スーパースター","team":"Neutral","description":"v3.8で追加された第三陣営役職。詳しい能力・勝利条件は確認中です。","abilities":[],"includeInCatalog":true,"verificationLabel":"追加発表のみ確認","source":"Nebula on the Ship v3.8 リリースノート","sourceUrl":"https://github.com/Dolly1016/Nebula/releases/tag/v%2Cv3.8%2C110%2C1677","verifiedAt":"2026-11-29"},
+  {"mod":"NOS","name":"NOS_v38_Consenter","displayName":"同意者","team":"Other","description":"v3.8で追加された期間限定アドオン。詳しい能力・使用条件は確認中です。","abilities":[],"includeInCatalog":true,"verificationLabel":"追加発表のみ確認","source":"Nebula on the Ship v3.8 リリースノート","sourceUrl":"https://github.com/Dolly1016/Nebula/releases/tag/v%2Cv3.8%2C110%2C1677","verifiedAt":"2026-11-29"},
+  {"mod":"NOS","name":"NOS_v38_Hasty","displayName":"あわてんぼう","team":"Other","description":"v3.8で追加された期間限定アドオン。詳しい能力・使用条件は確認中です。","abilities":[],"includeInCatalog":true,"verificationLabel":"追加発表のみ確認","source":"Nebula on the Ship v3.8 リリースノート","sourceUrl":"https://github.com/Dolly1016/Nebula/releases/tag/v%2Cv3.8%2C110%2C1677","verifiedAt":"2026-11-29"},
+  {
+    "mod": "ExR",
+    "name": "ExR_LawBreaker",
+    "displayName": "ロォーブレーカー",
+    "team": "Neutral",
+    "description": "ジェイラーが投獄に失敗したとき、設定によって変化する第三陣営役職。クルーメイト以外の陣営が勝利すると、相乗り勝利する。キル・ベント・サボタージュの使用可否は設定による。",
+    "abilities": [],
+    "settings": "|設定名|説明|\n|投獄が失敗時、自決するか|オフの場合、失敗したジェイラーはロォーブレーカーになる|\n|キルできるか|キル能力の使用可否|\n|別のキルクール・キルレンジ設定|キルクールやキル範囲を個別に設定|\n|ベントを使用できるか|ベントの使用可否|\n|サボタージュを使用できるか|サボタージュの使用可否|",
+    "source": "ExtremeRoles Wiki・指定版との差分未確認",
+    "sourceUrl": "https://yukieiji.github.io/ExtremeRoles.Docs/docs/%E8%BF%BD%E5%8A%A0%E5%BD%B9%E8%81%B7/%E3%82%AF%E3%83%AB%E3%83%BC/%E3%82%B8%E3%82%A7%E3%82%A4%E3%83%A9%E3%83%BC.html",
+    "verifiedAt": "2026-11-28"
+  },
   {
     "mod": "TOH",
     "name": "Neko-Kabocha",
