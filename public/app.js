@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { roles: [], registry: {}, filtered: [], candidates: [], history: [], asked: [], scope: 'Vanilla' };
+const state = { roles: [], registry: {}, filtered: [], candidates: [], history: [], asked: [], evidence: [], scope: 'Vanilla' };
 
 function parseCsv(text) {
   const rows = []; let row = [], value = '', quoted = false;
@@ -141,8 +141,19 @@ function resetQuiz() {
   state.candidates = state.roles.filter(role => role.mod === state.scope);
   state.history = [];
   state.asked = [];
+  state.evidence = [];
   renderQuiz();
 }
+// CSV flags are clues, not proof: keep contradictory and unknown roles, and
+// use the answers only to order candidates until the user confirms a name.
+function clueValue(role, field) { return truth(role.raw?.[field]); }
+function candidateScore(role) {
+  return state.evidence.reduce((score, clue) => {
+    const value = clueValue(role, clue.field);
+    return value == null ? score : score + (value === clue.value ? 1 : -1);
+  }, 0);
+}
+function orderedCandidates() { return [...state.candidates].sort((a,b) => candidateScore(b) - candidateScore(a)); }
 function scoreQuestion(question) {
   const answers = state.candidates.map(question.test);
   const yes = answers.filter(value => value === true).length, no = answers.filter(value => value === false).length;
@@ -172,9 +183,18 @@ function nextQuestion() {
     .map(scoreQuestion)
     .filter(question => question.score > 0);
   if (available.length) return available.sort((a, b) => b.score - a.score || b.priority - a.priority)[0];
-  const nameAvailable = nameQuestions().filter(question => !state.asked.includes(question.id)).map(scoreQuestion).filter(question => question.score > 0);
-  if (nameAvailable.length) return nameAvailable.sort((a, b) => b.score - a.score)[0];
-  const fallback = state.candidates.find(role => !state.asked.includes(`exact:${role.displayName}`) && state.candidates.some(other => other.displayName !== role.displayName));
+  const ranked = orderedCandidates();
+  if (state.asked.filter(id => id.startsWith('clue:')).length < 12) {
+    const focus = ranked.slice(0, Math.min(40, ranked.length));
+    const clues = detailQuestions.map(([field,label]) => {
+      const values = focus.map(role => clueValue(role,field));
+      const yes = values.filter(value => value === true).length;
+      const no = values.filter(value => value === false).length;
+      return {id:`clue:${field}`, field, label, soft:true, test:role => clueValue(role,field), score:Math.min(yes,no) + Math.max(yes,no) / (focus.length + 1)};
+    }).filter(q => !state.asked.includes(q.id) && q.score > 0);
+    if (clues.length) return clues.sort((a,b) => b.score-a.score)[0];
+  }
+  const fallback = ranked.find(role => !state.asked.includes(`exact:${role.displayName}`) && state.candidates.some(other => other.displayName !== role.displayName));
   return fallback ? {
     id: `exact:${fallback.displayName}`,
     label: `役職名は「${fallback.displayName}」ですか？`, priority: 0,
@@ -183,9 +203,10 @@ function nextQuestion() {
 }
 function renderQuiz() {
   const question = nextQuestion();
-  const shown = !question ? state.candidates : state.candidates.slice(0,20);
+  const ranked = orderedCandidates();
+  const shown = !question ? ranked : ranked.slice(0,20);
   const names = shown.map(role => `<button class="candidate candidate-button" data-quiz-role="${role.mod}:${role.name}">${role.displayName}</button>`).join('');
-  $('#quiz-progress').textContent = `候補 ${state.candidates.length}件 · ${state.scope}`;
+  $('#quiz-progress').textContent = `候補 ${state.candidates.length}件 · ${state.scope}${question?.soft ? ' · 能力の回答は候補の順番に反映します（設定差や未確認のため候補は除外しません）' : ''}`;
   $('#question').textContent = state.candidates.length <= 1 ? (state.candidates[0] ? `残った候補：${state.candidates[0].displayName}` : '候補がありません。1問戻ってください。') : question ? question.label : '候補から役職名を選んでください。';
   document.querySelectorAll('[data-answer]').forEach(button => button.disabled = state.candidates.length <= 1 || !question);
   $('#candidates').innerHTML = names + (state.candidates.length > shown.length ? `<span class="candidate">ほか ${state.candidates.length-shown.length}件</span>` : '');
@@ -193,14 +214,15 @@ function renderQuiz() {
 }
 function answer(answerValue) {
   const question = nextQuestion(); if (!question) return;
-  state.history.push({candidates:[...state.candidates], asked:[...state.asked]}); state.asked.push(question.id);
-  if (answerValue !== 'unknown') state.candidates = state.candidates.filter(role => {
+  state.history.push({candidates:[...state.candidates], asked:[...state.asked], evidence:[...state.evidence]}); state.asked.push(question.id);
+  if (question.soft && answerValue !== 'unknown') state.evidence.push({field:question.field,value:answerValue === 'yes'});
+  else if (!question.soft && answerValue !== 'unknown') state.candidates = state.candidates.filter(role => {
     const result = question.test(role);
     return result == null || result === (answerValue === 'yes');
   });
   renderQuiz();
 }
-function undo() { if (state.history.length) { const previous = state.history.pop(); state.candidates = previous.candidates; state.asked = previous.asked; } renderQuiz(); }
+function undo() { if (state.history.length) { const previous = state.history.pop(); state.candidates = previous.candidates; state.asked = previous.asked; state.evidence = previous.evidence; } renderQuiz(); }
 function renderSources() { $('#mod-sources').innerHTML = Object.entries(state.registry).map(([code, mod]) => `<div><strong>${mod.label}</strong> (${code} / ${mod.version}) · <a target="_blank" rel="noreferrer" href="${mod.url}">指定リリース</a></div>`).join(''); }
 $('#close-dialog').onclick=()=>$('#role-dialog').close();
 load().catch(error => { document.body.innerHTML = `<main class="panel"><h1>データを読み込めませんでした</h1><p>${error.message}</p></main>`; });
