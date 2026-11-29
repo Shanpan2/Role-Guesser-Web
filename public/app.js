@@ -25,16 +25,21 @@ function normalizeTerminology(value) {
 }
 function verifiedSignals(role) {
   const ability = role.abilities || [];
+  // An omitted ability is not evidence that the role lacks it.  In particular,
+  // MOD abilities are often configurable and their lists may be incomplete.
+  const known = condition => condition ? true : null;
   return {
-    isImpostor: role.team === 'Impostor', canKill: ability.includes('キル'), usesVent: ability.includes('ベント'),
-    canProtect: ability.includes('保護'), canInvestigate: ability.some(x => ['バイタル確認','位置追跡','尋問','メモ'].includes(x)),
-    isGhost: ability.includes('ゴースト能力'), hasMeetingAbility: ability.includes('会議中の強制追放'),
-    canDisguise: ability.includes('変身') || ability.includes('透明化')
+    isImpostor: null, canKill: known(ability.includes('キル')), usesVent: known(ability.includes('ベント')),
+    canProtect: known(ability.includes('保護')), canInvestigate: known(ability.some(x => ['バイタル確認','位置追跡','尋問','メモ'].includes(x))),
+    isGhost: known(ability.includes('ゴースト能力')), hasMeetingAbility: known(ability.includes('会議中の強制追放')),
+    canDisguise: known(ability.includes('変身') || ability.includes('透明化'))
   };
 }
 function signals(role) {
-  if (role.verified) return verifiedSignals(role);
-  return { isImpostor: role.team === 'Impostor', canKill: truth(role.raw.can_kill), usesVent: truth(role.raw.uses_vent), canProtect: truth(role.raw.can_protect), canInvestigate: truth(role.raw.can_investigate), isGhost: truth(role.raw.ghost_role), hasMeetingAbility: truth(role.raw.meeting_ability), canDisguise: truth(role.raw.disguise_or_invisible) || truth(role.raw.shapeshift_power) || truth(role.raw.invisibility_power) };
+  // Vanilla ability tags are curated; MOD lists and CSV flags are not complete
+  // enough to rule out a candidate across all settings and versions.
+  if (role.mod === 'Vanilla' && role.verified) return verifiedSignals(role);
+  return {};
 }
 const questions = [
   ['isImpostor','この役職はインポスター陣営ですか？'],['canKill','キル能力を持ちますか？'],['usesVent','ベントを使えますか？'],['canProtect','他者を保護できますか？'],['canInvestigate','情報収集・調査能力がありますか？'],['isGhost','ゴーストとして固有の能力を持ちますか？'],['hasMeetingAbility','会議中に固有の能力を使えますか？'],['canDisguise','変身または透明化ができますか？']
@@ -56,17 +61,18 @@ const detailQuestions = [
 ];
 
 async function load() {
-  const [csv, verified, verifiedMods, registry] = await Promise.all([fetch('/data/roles-source.csv').then(r => r.text()), fetch('/data/vanilla-verified.json').then(r => r.json()), fetch('/data/mod-verified.json?v=20261128-nos').then(r => r.json()), fetch('/data/mod-registry.json').then(r => r.json())]);
+  const [csv, verified, verifiedMods, registry] = await Promise.all([fetch('/data/roles-source.csv').then(r => r.text()), fetch('/data/vanilla-verified.json').then(r => r.json()), fetch('/data/mod-verified.json?v=20261129-versions').then(r => r.json()), fetch('/data/mod-registry.json?v=20261129-versions').then(r => r.json())]);
   state.registry = registry; const verifiedMap = new Map(verified.map(role => [role.name, role])); const verifiedModMap = new Map(verifiedMods.map(role => [`${role.mod}:${role.name}`, role]));
   const excludedSnr = new Set(['SNR_Spy', 'SNR_ClinicalLaboratoryTechnician', 'SNR_RemoteSheriff']);
   state.roles = parseCsv(csv).filter(raw => (raw.mod !== 'SNR' || !excludedSnr.has(raw.name)) && !(raw.mod === 'NOS' && raw.name === 'NOS_MetaRole')).map(raw => {
     const official = verifiedMap.get(raw.name);
     const modRecord = verifiedModMap.get(`${raw.mod}:${raw.name}`);
     if (official) return {...official, mod:'Vanilla', verified:true, verificationLabel:'公式確認済み', raw};
-    if (modRecord) return {...modRecord, verified:true, verificationLabel:'MOD資料確認済み', raw};
+    if (modRecord) return {...modRecord, verified:true, verificationLabel:modRecord.verificationLabel || 'MOD資料確認済み', raw};
     return {name:raw.name, displayName:raw.display_name || raw.name, mod:raw.mod, team:raw.team, raw, verified:false, verificationLabel:'MOD確認中'};
   });
   for (const role of verified) if (!state.roles.some(existing => existing.name === role.name)) state.roles.push({...role, mod:'Vanilla', verified:true, verificationLabel:'公式確認済み', raw:{}});
+  for (const role of verifiedMods) if (role.includeInCatalog && !state.roles.some(existing => existing.mod === role.mod && existing.name === role.name)) state.roles.push({...role, verified:true, verificationLabel:role.verificationLabel || 'MOD資料確認済み', raw:{}});
   state.filtered = state.roles; renderStats(); setupFilters(); renderRoles(); setupQuiz(); renderSources();
 }
 function renderStats() { const mods = new Set(state.roles.filter(r => r.mod !== 'Vanilla').map(r => r.mod)).size; $('#stats').innerHTML = `<span class="stat"><strong>${state.roles.length}</strong> 役職</span><span class="stat"><strong>${mods}</strong> MOD分類</span><span class="stat"><strong>${state.roles.filter(r=>r.verified).length}</strong> 資料確認済み</span>`; }
@@ -139,8 +145,9 @@ function resetQuiz() {
 }
 function scoreQuestion(question) {
   const answers = state.candidates.map(question.test);
-  const yes = answers.filter(Boolean).length, no = answers.filter(value => !value).length;
-  return {...question, score: Math.min(yes, no)};
+  const yes = answers.filter(value => value === true).length, no = answers.filter(value => value === false).length;
+  const unknown = answers.length - yes - no;
+  return {...question, score: Math.min(yes + unknown, no + unknown) < answers.length ? Math.min(yes, no) + (yes + no) / (answers.length + 1) : 0};
 }
 function nameQuestions() {
   const tokens = new Set();
@@ -155,41 +162,42 @@ function nameQuestions() {
 }
 function nextQuestion() {
   const abilityQuestions = questions.map(([key, label]) => ({
-    id: `ability:${key}`, label, priority: 3, test: role => signals(role)[key] === true
+    id: `ability:${key}`, label, priority: 3, test: role => signals(role)[key] ?? null
   }));
   const teamQuestions = [...new Set(state.candidates.map(role => role.team))].map(team => ({
-    id: `team:${team}`, label: `この役職は${teamJa(team)}陣営ですか？`, priority: 2, test: role => role.team === team
+    id: `team:${team}`, label: `図鑑での分類は「${teamJa(team)}」ですか？`, priority: 2, test: role => role.team ? role.team === team : null
   }));
-  const csvQuestions = detailQuestions.map(([field, label]) => ({
-    id: `detail:${field}`, label, priority: 2, test: role => truth(role.raw?.[field]) === true
-  }));
-  const available = [...abilityQuestions, ...teamQuestions, ...csvQuestions]
+  const available = [...abilityQuestions, ...teamQuestions]
     .filter(question => !state.asked.includes(question.id))
     .map(scoreQuestion)
     .filter(question => question.score > 0);
   if (available.length) return available.sort((a, b) => b.score - a.score || b.priority - a.priority)[0];
   const nameAvailable = nameQuestions().filter(question => !state.asked.includes(question.id)).map(scoreQuestion).filter(question => question.score > 0);
   if (nameAvailable.length) return nameAvailable.sort((a, b) => b.score - a.score)[0];
-  const fallback = state.candidates.find(role => !state.asked.includes(`exact:${role.mod}:${role.name}`));
+  const fallback = state.candidates.find(role => !state.asked.includes(`exact:${role.displayName}`) && state.candidates.some(other => other.displayName !== role.displayName));
   return fallback ? {
-    id: `exact:${fallback.mod}:${fallback.name}`,
+    id: `exact:${fallback.displayName}`,
     label: `役職名は「${fallback.displayName}」ですか？`, priority: 0,
-    test: role => role.mod === fallback.mod && role.name === fallback.name, score: 1
+    test: role => role.displayName === fallback.displayName, score: 1
   } : null;
 }
 function renderQuiz() {
   const question = nextQuestion();
-  const names = state.candidates.slice(0,20).map(role => `<button class="candidate candidate-button" data-quiz-role="${role.mod}:${role.name}">${role.displayName}</button>`).join('');
+  const shown = !question ? state.candidates : state.candidates.slice(0,20);
+  const names = shown.map(role => `<button class="candidate candidate-button" data-quiz-role="${role.mod}:${role.name}">${role.displayName}</button>`).join('');
   $('#quiz-progress').textContent = `候補 ${state.candidates.length}件 · ${state.scope}`;
-  $('#question').textContent = state.candidates.length <= 1 ? (state.candidates[0] ? `答え：${state.candidates[0].displayName}` : '候補がありません。1問戻ってください。') : question ? question.label : '候補を確認してください。';
+  $('#question').textContent = state.candidates.length <= 1 ? (state.candidates[0] ? `残った候補：${state.candidates[0].displayName}` : '候補がありません。1問戻ってください。') : question ? question.label : '候補から役職名を選んでください。';
   document.querySelectorAll('[data-answer]').forEach(button => button.disabled = state.candidates.length <= 1 || !question);
-  $('#candidates').innerHTML = names + (state.candidates.length > 20 ? `<span class="candidate">ほか ${state.candidates.length-20}件</span>` : '');
+  $('#candidates').innerHTML = names + (state.candidates.length > shown.length ? `<span class="candidate">ほか ${state.candidates.length-shown.length}件</span>` : '');
   document.querySelectorAll('[data-quiz-role]').forEach(button => button.onclick = () => openRole(button.dataset.quizRole));
 }
 function answer(answerValue) {
   const question = nextQuestion(); if (!question) return;
   state.history.push({candidates:[...state.candidates], asked:[...state.asked]}); state.asked.push(question.id);
-  if (answerValue !== 'unknown') state.candidates = state.candidates.filter(role => answerValue === 'yes' ? question.test(role) : !question.test(role));
+  if (answerValue !== 'unknown') state.candidates = state.candidates.filter(role => {
+    const result = question.test(role);
+    return result == null || result === (answerValue === 'yes');
+  });
   renderQuiz();
 }
 function undo() { if (state.history.length) { const previous = state.history.pop(); state.candidates = previous.candidates; state.asked = previous.asked; } renderQuiz(); }
